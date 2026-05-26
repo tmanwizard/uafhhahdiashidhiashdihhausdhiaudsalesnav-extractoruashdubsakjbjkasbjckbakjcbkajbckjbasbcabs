@@ -166,6 +166,47 @@ st.set_page_config(
     layout="wide",
 )
 st.title("Sales Navigator Lead Extractor")
+
+
+# ────────────────────────────────────────────────────────────
+# Password gate
+# ────────────────────────────────────────────────────────────
+def _check_password() -> bool:
+    """Gate access behind a password stored in st.secrets['password']."""
+    if st.session_state.get("password_correct"):
+        return True
+
+    try:
+        expected = st.secrets["password"]
+    except (KeyError, FileNotFoundError):
+        st.error(
+            "🔒 Password gate is enabled but no `password` is set in Streamlit "
+            "Secrets. Go to your app's **Settings → Secrets** and add a line "
+            'like `password = "your-password-here"`, then save.'
+        )
+        return False
+
+    with st.form("auth_form", clear_on_submit=True):
+        pwd = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Sign in")
+
+    if submitted:
+        if pwd == expected:
+            st.session_state["password_correct"] = True
+            st.rerun()
+        else:
+            st.error("Incorrect password.")
+
+    return False
+
+
+if not _check_password():
+    st.stop()
+
+
+# ────────────────────────────────────────────────────────────
+# Main UI (only shown once authenticated)
+# ────────────────────────────────────────────────────────────
 st.markdown(
     "Drop saved Sales Navigator pages below (lead lists or search results, "
     "`.html` or `.txt`) **or a ZIP archive of them**. Get a deduplicated CSV "
