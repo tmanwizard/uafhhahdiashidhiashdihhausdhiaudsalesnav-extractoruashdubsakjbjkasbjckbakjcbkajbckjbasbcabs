@@ -268,11 +268,17 @@ if uploads:
 
     deduped = dedupe(all_leads)
 
+    # Sort so multi-company people (the ones needing enrichment) come first.
+    deduped.sort(key=lambda l: l.get("Other Companies", 0), reverse=True)
+
+    flagged = [l for l in deduped if l.get("Other Companies", 0) > 0]
+
     # Step 3: summary metrics
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("Files processed", len(files_to_process))
     c2.metric("Raw entries", len(all_leads))
     c3.metric("Unique leads", len(deduped))
+    c4.metric("Multi-company", len(flagged))
 
     with st.expander("Per-file breakdown"):
         for fname, count in per_file.items():
@@ -286,13 +292,36 @@ if uploads:
 
         csv = df.to_csv(index=False).encode("utf-8")
         stamp = datetime.now().strftime("%Y%m%d-%H%M")
-        st.download_button(
-            label=f"⬇ Download CSV ({len(deduped)} leads)",
-            data=csv,
-            file_name=f"salesnav-leads-{stamp}.csv",
-            mime="text/csv",
-            type="primary",
-        )
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            st.download_button(
+                label=f"⬇ Download full CSV ({len(deduped)} leads)",
+                data=csv,
+                file_name=f"salesnav-leads-{stamp}.csv",
+                mime="text/csv",
+                type="primary",
+            )
+
+        # Enrichment hand-off: just the profile URLs of the multi-company
+        # people, one per line — feed this into the local enrich.js script
+        # to pull every company + title + date range for them.
+        with col_b:
+            if flagged:
+                url_list = "\n".join(l["LinkedIn Profile URL"] for l in flagged)
+                st.download_button(
+                    label=f"⬇ Download enrichment URLs ({len(flagged)} to check)",
+                    data=url_list.encode("utf-8"),
+                    file_name=f"enrich-urls-{stamp}.txt",
+                    mime="text/plain",
+                    help=(
+                        "Profile URLs of people with more than one current "
+                        "company. Feed this file to the local enrich.js "
+                        "script to pull their full company history."
+                    ),
+                )
+            else:
+                st.caption("No multi-company people — nothing to enrich. 🎉")
     else:
         st.warning(
             "No leads found in any file. Make sure each page was saved "
