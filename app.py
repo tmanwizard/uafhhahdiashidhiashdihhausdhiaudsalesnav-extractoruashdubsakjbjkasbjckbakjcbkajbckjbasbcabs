@@ -80,21 +80,29 @@ def parse_sales_nav_html(doc: str) -> list[dict]:
         location_m = LOCATION_RE.search(chunk)
 
         company = html.unescape(company_m.group(1)).strip() if company_m else ""
-        if extra_m and company:
-            company += f" (+{extra_m.group(1)})"
+        # "(+N)" means the person has N *other* current companies that Sales Nav
+        # doesn't show. Keep Company clean and surface the count separately so
+        # you can spot people whose displayed company may not be the one you
+        # searched for (open their profile link to check those few).
+        other_companies = int(extra_m.group(1)) if extra_m else 0
 
         leads.append(
             {
                 "Name": html.unescape(m.group(1)).strip(),
                 "Title": html.unescape(title_m.group(1)).strip(),
                 "Company": company,
+                "Other Companies": other_companies,
                 "Location": (
                     html.unescape(location_m.group(1)).strip()
                     if location_m
                     else ""
                 ),
-                "Sales Nav ID": sn_id,
+                # The /sales/lead/<ID> string is the same obfuscated member ID
+                # that /in/<ID> redirects to the person's real public profile.
+                # So this is a working public-profile link, buildable in bulk.
+                "LinkedIn Profile URL": f"https://www.linkedin.com/in/{sn_id}",
                 "Sales Nav URL": f"https://www.linkedin.com/sales/lead/{sn_id}",
+                "Sales Nav ID": sn_id,
             }
         )
     return leads
@@ -210,7 +218,12 @@ if not _check_password():
 st.markdown(
     "Drop saved Sales Navigator pages below (lead lists or search results, "
     "`.html` or `.txt`) **or a ZIP archive of them**. Get a deduplicated CSV "
-    "with name, title, company, location, and Sales Nav URL."
+    "with name, title, company, location, a **working LinkedIn profile link**, "
+    "and the Sales Nav URL.\n\n"
+    "The **Other Companies** column shows how many *additional* current "
+    "companies a person has that Sales Nav doesn't display — if it's above 0, "
+    "the shown company may not be the one you searched for, so open their "
+    "profile link to verify those few."
 )
 
 uploads = st.file_uploader(
