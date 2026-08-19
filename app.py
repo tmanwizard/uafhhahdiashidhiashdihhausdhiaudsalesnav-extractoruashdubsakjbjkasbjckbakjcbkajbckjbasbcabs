@@ -39,6 +39,18 @@ EXTRA_COMPANIES_RE = re.compile(
 )
 LOCATION_RE = re.compile(rf'{_anon("location")}[^>]*>\s*([^<]+?)\s*<')
 SALES_ID_RE = re.compile(r'/sales/lead/([^,\s>"?&]+)')
+# The note text a user typed on a lead (lead-list pages only), e.g. "Automated".
+NOTE_RE = re.compile(r'list-entity-notes__preview-text[^>]*>(.*?)</div>', re.S)
+TAG_RE = re.compile(r'<[^>]+>')
+
+
+def _extract_note(row_html: str) -> str:
+    """Return the note text for a lead's row, or '' if none."""
+    m = NOTE_RE.search(row_html)
+    if not m:
+        return ""
+    text = TAG_RE.sub(" ", m.group(1))
+    return html.unescape(re.sub(r"\s+", " ", text)).strip()
 
 
 def _find_nearest_sales_id(doc: str, pos: int, window: int = 600) -> str:
@@ -61,19 +73,31 @@ def _find_nearest_sales_id(doc: str, pos: int, window: int = 600) -> str:
 def parse_sales_nav_html(doc: str) -> list[dict]:
     """Extract leads from a saved Sales Navigator page."""
     positions = list(NAME_FIND_RE.finditer(doc))
-    leads = []
+
+    # Pass 1: keep only person-name matches that are real leads (have a Sales
+    # Nav ID and a Title nearby). This drops note-author name spans and
+    # activity-feed teasers that share the person-name attribute.
+    kept = []  # (match, chunk, sn_id, title_match)
     for i, m in enumerate(positions):
         end_pos = (
             positions[i + 1].start() if i + 1 < len(positions) else len(doc)
         )
         chunk = doc[m.end():end_pos]
         sn_id = _find_nearest_sales_id(doc, m.start())
-
         title_m = TITLE_RE.search(chunk)
-        # Require both a Sales Nav ID and a Title — drops spurious matches
-        # from activity-feed teasers that share the person-name attribute.
         if not (sn_id and title_m):
             continue
+        kept.append((m, chunk, sn_id, title_m))
+
+    # Pass 2: build each lead. A lead's note lives in its row's notes cell,
+    # which sits *after* the note-author name span — so scope the note search
+    # to the span from this lead to the NEXT lead (the full row).
+    leads = []
+    for j, (m, chunk, sn_id, title_m) in enumerate(kept):
+        next_lead_pos = (
+            kept[j + 1][0].start() if j + 1 < len(kept) else len(doc)
+        )
+        row_html = doc[m.start():next_lead_pos]
 
         company_m = COMPANY_RE.search(chunk)
         extra_m = EXTRA_COMPANIES_RE.search(chunk)
@@ -97,6 +121,7 @@ def parse_sales_nav_html(doc: str) -> list[dict]:
                     if location_m
                     else ""
                 ),
+                "Notes": _extract_note(row_html),
                 # The /sales/lead/<ID> string is the same obfuscated member ID
                 # that /in/<ID> redirects to the person's real public profile.
                 # So this is a working public-profile link, buildable in bulk.
